@@ -1,5 +1,7 @@
 import os
 import subprocess
+from typing import List
+
 from yt_dlp import YoutubeDL
 from dotenv import load_dotenv
 import tempfile
@@ -11,7 +13,7 @@ CAPTURE_DIR = os.getenv("CAPTURE_DIR")
 
 
 def capture_youtube_frames(video_url: str, start_time: float, duration: float, interval: float,
-                           output_dir=CAPTURE_DIR) -> bool:
+                           output_dir=CAPTURE_DIR) -> str:
     """
     yt-dlpで動画のストリームURLを取得し、指定時間・指定間隔でキャプチャを保存
     """
@@ -25,8 +27,8 @@ def capture_youtube_frames(video_url: str, start_time: float, duration: float, i
         for f in mp4_formats:
             if f['format_note'] not in mp:
                 mp[f['format_note'].zfill(12)] = f
-        # mp4_formats = list(reversed([mp[k] for k in sorted(mp.keys())]))
-        mp4_formats = [mp[k] for k in sorted(mp.keys())]
+        mp4_formats = list(reversed([mp[k] for k in sorted(mp.keys())]))
+        # mp4_formats = [mp[k] for k in sorted(mp.keys())]
 
     for _format in mp4_formats[:3]:
         try:
@@ -34,16 +36,20 @@ def capture_youtube_frames(video_url: str, start_time: float, duration: float, i
             video_id = info.get('id', 'video')
 
             temp_dir = tempfile.TemporaryDirectory()
+            temp_out_dir = os.path.join(temp_dir.name, video_id)
+            os.makedirs(temp_out_dir, exist_ok=True)
             try:
-                capture_process(stream_url, video_id, start_time, duration, interval, temp_dir.name)
-                _rename_capture_files(temp_dir.name, start_time, interval)
+                _capture_process(stream_url, video_id, start_time, duration, interval, temp_out_dir)
+                _rename_capture_files(temp_out_dir, start_time, interval)
                 # 全部正常に完了したら最終ディレクトリへ移動
-                for file_name in os.listdir(temp_dir.name):
-                    src_path = os.path.join(temp_dir.name, file_name)
-                    dst_path = os.path.join(output_dir, file_name)
-                    shutil.move(src_path, dst_path)
+                # file_names = [f for f in os.listdir(temp_dir.name) if f.endswith("jpg")]
+                # for file_name in file_names:
+                #     src_path = os.path.join(temp_dir.name, file_name)
+                #     dst_path = os.path.join(output_dir, file_name)
+                dst_path = os.path.join(output_dir, video_id)
+                move_dir_merge(temp_out_dir, dst_path)
 
-                return True
+                return video_id
             finally:
                 # 一時ディレクトリを削除
                 temp_dir.cleanup()
@@ -52,15 +58,17 @@ def capture_youtube_frames(video_url: str, start_time: float, duration: float, i
             print("処理中にエラーが発生:", e)
             pass
 
-    return False
+    err_msg = "処理できる動画フォーマットが見つかりませんでした"
+    print(err_msg)
+    raise Exception(err_msg)
 
 
-def capture_process(stream_url: str,
-                    video_id: str,
-                    start_time: float,
-                    duration: float,
-                    interval: float,
-                    output_dir: str, ):
+def _capture_process(stream_url: str,
+                     video_id: str,
+                     start_time: float,
+                     duration: float,
+                     interval: float,
+                     output_dir: str, ):
     filename_pattern = os.path.join(output_dir, f"{video_id}_%04d.jpg")
 
     # ffmpeg コマンド
@@ -90,10 +98,34 @@ def _rename_capture_files(d: str, start_time, interval):
         shutil.move(src_path, dst_path)
 
 
+def move_dir_merge(src_dir: str, dst_dir: str):
+    """
+    src_dir の中身を dst_dir に移動（マージ）する。
+    dst_dir が存在しなければ作成。
+    ファイル名が重複した場合は上書き。
+    ディレクトリは再帰的にマージ。
+    """
+    if not os.path.isdir(src_dir):
+        raise ValueError(f"{src_dir} はディレクトリではありません")
+
+    # 移動先ディレクトリがなければ作成
+    os.makedirs(dst_dir, exist_ok=True)
+
+    for item in os.listdir(src_dir):
+        src_path = os.path.join(src_dir, item)
+        dst_path = os.path.join(dst_dir, item)
+
+        if os.path.isdir(src_path):
+            continue
+        else:
+            # ファイルは上書きで移動
+            shutil.move(src_path, dst_path)
+
+
 if __name__ == '__main__':
     capture_youtube_frames(
         "https://www.youtube.com/watch?v=Bq4rmeIvJbs",
-        start_time=2394,
+        start_time=200,
         duration=3,
-        interval=0.5
+        interval=1
     )

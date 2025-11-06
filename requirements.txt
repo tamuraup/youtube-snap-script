@@ -1,2 +1,4 @@
 python-dotenv==1.2.1
 yt-dlp==2025.10.22
+SQLAlchemy
+psycopg2-binary
